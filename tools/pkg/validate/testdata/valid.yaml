@@ -1,0 +1,8 @@
+name: my-app
+source: https://github.com/org/app
+language: go
+base_template: distroless
+uid: 65532
+gid: 65532
+ports:
+  - 8080
