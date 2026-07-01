@@ -75,12 +75,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Alert on failure
-        uses: slackapi/slack-github-action@v3
+        uses: slackapi/slack-github-action@v3.0.3
         with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
           payload: |
-            {
-              "text": "Weekly security scan found issues in ${{ github.repository }}"
-            }
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+            text: "Weekly security scan found issues in ${{ github.repository }}"
         continue-on-error: true

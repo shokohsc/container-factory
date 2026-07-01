@@ -31,7 +31,7 @@ go test ./tools/...
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `build.yml` | PR touching `images/**` | Build image, Hadolint, Trivy (`v0.36.0`), verify non-root user, `cfctl validate` |
+| `build.yml` | PR touching `images/**` | Build image, Hadolint, Grype scan (`v7.4.0`), verify non-root user, `cfctl validate` |
 | `generate.yml` | `workflow_dispatch` (manual) | Validate inputs, clone upstream, analyze, generate spec, validate, render, open PR |
 | `release.yml` | Push to `main` touching `images/**` | Build+push to GHCR, Cosign sign, update `registry/index.yaml`, provenance+SBOM |
 | `security.yml` | Weekly cron + manual | Build, Dockle (`v0.4.15`), SBOM (Syft `v0.24.0`), Grype scan (`v7.4.0`), Slack alert |

@@ -76,7 +76,7 @@ All templates enforce: non-root user, pinned versions, multi-stage builds, OCI l
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| **Build** | PR → `images/**` | Build, Hadolint (`v3.3.0`), Trivy (`v0.36.0`), non-root check, policy validation |
+| **Build** | PR → `images/**` | Build, Hadolint (`v3.3.0`), Grype scan, non-root check, policy validation |
 | **Generate** | Manual dispatch | Clone upstream, analyze, call LLM, generate spec, validate, render, open PR |
 | **Release** | Push to `main` → `images/**` | Build+push to GHCR, Cosign sign, provenance+SBOM, registry index update |
 | **Security** | Weekly cron + manual | Build, Dockle (`v0.4.15`), SBOM (Syft), Grype scan, Slack alert |
