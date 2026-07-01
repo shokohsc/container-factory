@@ -69,6 +69,9 @@ func main() {
 			if err := validateName(generateName); err != nil {
 				return err
 			}
+			if generateLanguage == "" {
+				return fmt.Errorf("--language is required (one of: go, rust, node, python)")
+			}
 			spec, err := generate.Generate(generateName, generateSource, generateLanguage)
 			if err != nil {
 				return fmt.Errorf("generating spec: %w", err)
@@ -83,7 +86,7 @@ func main() {
 	}
 	generateCmd.Flags().StringVar(&generateName, "name", "", "Image name")
 	generateCmd.Flags().StringVar(&generateSource, "source", "", "Upstream source URL")
-	generateCmd.Flags().StringVar(&generateLanguage, "language", "auto", "Programming language")
+	generateCmd.Flags().StringVar(&generateLanguage, "language", "", "Programming language (go, rust, node, python)")
 	generateCmd.MarkFlagRequired("name")
 	generateCmd.MarkFlagRequired("source")
 
