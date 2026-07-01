@@ -13,6 +13,8 @@ var packageManagers = map[string]bool{
 	"yum": true, "dnf": true, "pip": true, "npm": true, "gem": true,
 }
 
+var labelContinuationRE = regexp.MustCompile(`\\\s*\n`)
+
 var requiredLabels = []string{
 	"org.opencontainers.image.title",
 	"org.opencontainers.image.description",
@@ -44,8 +46,7 @@ func CheckSecurity(spec *types.Spec) []string {
 func CheckLabels(content string) []string {
 	var issues []string
 
-	re := regexp.MustCompile(`\\\s*\n`)
-	flat := re.ReplaceAllString(content, "")
+	flat := labelContinuationRE.ReplaceAllString(content, "")
 
 	for _, label := range requiredLabels {
 		pattern := fmt.Sprintf(`LABEL\s+.*%s\s*=`, regexp.QuoteMeta(label))
@@ -58,7 +59,7 @@ func CheckLabels(content string) []string {
 }
 
 func CheckHealthcheck(content string) []string {
-	matched, _ := regexp.MatchString(`^\s*HEALTHCHECK\s`, content)
+	matched, _ := regexp.MatchString(`(?m)^\s*HEALTHCHECK\s`, content)
 	if !matched {
 		return []string{"Missing HEALTHCHECK instruction"}
 	}
