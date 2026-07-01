@@ -62,6 +62,7 @@ func main() {
 	var generateName string
 	var generateSource string
 	var generateLanguage string
+	var generateSourceDir string
 	var generateCmd = &cobra.Command{
 		Use:   "generate",
 		Short: "Produce structured metadata spec",
@@ -69,8 +70,18 @@ func main() {
 			if err := validateName(generateName); err != nil {
 				return err
 			}
-			if generateLanguage == "" {
-				return fmt.Errorf("--language is required (one of: go, rust, node, python)")
+			if generateLanguage == "" || generateLanguage == "auto" {
+				if generateSourceDir != "" {
+					lang, score := analyze.DetectLanguage(generateSourceDir)
+					if lang != "" && lang != "unknown" {
+						fmt.Printf("Auto-detected language: %s (score: %d)\n", lang, score)
+						generateLanguage = lang
+					}
+				}
+				if generateLanguage == "" || generateLanguage == "auto" {
+					generateLanguage = "go"
+					fmt.Printf("Language not specified, defaulting to: %s\n", generateLanguage)
+				}
 			}
 			spec, err := generate.Generate(generateName, generateSource, generateLanguage)
 			if err != nil {
@@ -87,6 +98,7 @@ func main() {
 	generateCmd.Flags().StringVar(&generateName, "name", "", "Image name")
 	generateCmd.Flags().StringVar(&generateSource, "source", "", "Upstream source URL")
 	generateCmd.Flags().StringVar(&generateLanguage, "language", "", "Programming language (go, rust, node, python)")
+	generateCmd.Flags().StringVar(&generateSourceDir, "source-dir", "", "Local source directory for auto-detection")
 	generateCmd.MarkFlagRequired("name")
 	generateCmd.MarkFlagRequired("source")
 

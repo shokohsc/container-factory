@@ -7,7 +7,7 @@ LLM-assisted Docker image generation and publishing pipeline with policy enforce
 ```sh
 # Full generation pipeline (run in order):
 cfctl analyze --source /tmp/upstream --name <name>
-cfctl generate --name <name> --source <url> --language <lang>
+cfctl generate --name <name> --source <url> [--language <lang>|--source-dir <path>]
 cfctl validate images/<name>/metadata.yaml
 cfctl render --name <name>
 cfctl review --name <name> [--fail]

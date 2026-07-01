@@ -73,10 +73,17 @@ jobs:
           SOURCE_URL: ${{ inputs.source }}
           LANGUAGE: ${{ inputs.language }}
         run: |
-          go run ./tools/cmd/cfctl/ generate \
-            --name "$IMAGE_NAME" \
-            --source "$SOURCE_URL" \
-            --language "$LANGUAGE"
+          if [ "$LANGUAGE" = "auto" ]; then
+            go run ./tools/cmd/cfctl/ generate \
+              --name "$IMAGE_NAME" \
+              --source "$SOURCE_URL" \
+              --source-dir /tmp/upstream
+          else
+            go run ./tools/cmd/cfctl/ generate \
+              --name "$IMAGE_NAME" \
+              --source "$SOURCE_URL" \
+              --language "$LANGUAGE"
+          fi
 
       - name: Validate generated spec
         env:
