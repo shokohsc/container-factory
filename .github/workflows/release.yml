@@ -70,9 +70,14 @@ jobs:
             --yes \
             ghcr.io/${{ github.repository }}/${{ steps.meta.outputs.name }}@${{ steps.build.outputs.digest }}
 
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.22'
+
       - name: Update registry index
         run: |
-          python tools/review.py update-index \
+          go run ./tools/cmd/cfctl/ update-index \
             --name ${{ steps.meta.outputs.name }} \
             --version ${{ steps.meta.outputs.version }}
 

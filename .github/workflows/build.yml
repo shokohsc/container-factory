@@ -56,9 +56,14 @@ jobs:
           fi
           echo "Running as user: $NONROOT"
 
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.22'
+
       - name: Validate policies
         run: |
-          python tools/validate.py \
+          go run ./tools/cmd/cfctl/ validate \
             images/${{ matrix.image }}/metadata.yaml
 
   detect:

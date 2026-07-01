@@ -27,13 +27,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - name: Set up Go
+        uses: actions/setup-go@v6
         with:
-          python-version: '3.12'
-
-      - name: Install dependencies
-        run: pip install pyyaml jinja2
+          go-version: '1.22'
 
       - name: Validate inputs
         env:
@@ -66,19 +63,17 @@ jobs:
           IMAGE_NAME: ${{ inputs.name }}
           LANGUAGE: ${{ inputs.language }}
         run: |
-          python tools/generate.py analyze \
+          go run ./tools/cmd/cfctl/ analyze \
             --source /tmp/upstream \
-            --name "$IMAGE_NAME" \
-            --language "$LANGUAGE"
+            --name "$IMAGE_NAME"
 
-      - name: Generate image spec via LLM
+      - name: Generate image spec
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           IMAGE_NAME: ${{ inputs.name }}
           SOURCE_URL: ${{ inputs.source }}
           LANGUAGE: ${{ inputs.language }}
         run: |
-          python tools/generate.py generate \
+          go run ./tools/cmd/cfctl/ generate \
             --name "$IMAGE_NAME" \
             --source "$SOURCE_URL" \
             --language "$LANGUAGE"
@@ -87,14 +82,14 @@ jobs:
         env:
           IMAGE_NAME: ${{ inputs.name }}
         run: |
-          python tools/validate.py \
+          go run ./tools/cmd/cfctl/ validate \
             images/"$IMAGE_NAME"/metadata.yaml
 
       - name: Render Dockerfile from spec
         env:
           IMAGE_NAME: ${{ inputs.name }}
         run: |
-          python tools/generate.py render \
+          go run ./tools/cmd/cfctl/ render \
             --name "$IMAGE_NAME"
 
       - name: Create Pull Request

@@ -21,7 +21,6 @@ go test ./tools/...
 
 ## Gotchas
 
-- **Template rendering uses Go text/template** (`text/template` package), not Jinja2. The `render.Render()` function passes all spec keys as template context. Templates use Go `{{ }}` syntax instead of `{% %}`.
 - **Language auto-detection** (`analyze.DetectLanguage`) uses file/extension heuristics; it's a rough filter, not authoritative.
 - **Input validation**: all `workflow_dispatch` inputs (`name`, `source`, `language`) are sanitized in `generate.yml` — name must match `^[a-zA-Z0-9_-]+$`, source must be a GitHub HTTPS URL, language must be in a known set.
 - **`name` field** validated by `validate.validateName()` and `validate.Validate()` — must match `^[a-zA-Z0-9_-]+$.
@@ -35,6 +34,7 @@ go test ./tools/...
 | `generate.yml` | `workflow_dispatch` (manual) | Validate inputs, clone upstream, analyze, generate spec, validate, render, open PR |
 | `release.yml` | Push to `main` touching `images/**` | Build+push to GHCR, Cosign sign, update `registry/index.yaml`, provenance+SBOM |
 | `security.yml` | Weekly cron + manual | Build, Dockle (`v0.4.15`), SBOM (Syft `v0.24.0`), Grype scan (`v7.4.0`), Slack alert |
+| `cfctl.yml` | Push to `main` touching `tools/**` | Build+push cfctl CLI container to GHCR |
 
 All workflows dynamically discover images via `find images/*/ -maxdepth 0 -type d` and build a matrix.
 
@@ -43,7 +43,7 @@ All workflows dynamically discover images via `find images/*/ -maxdepth 0 -type 
 - `images/<name>/` — image definition (metadata.yaml, Dockerfile, README.md, patches/)
 - `templates/<base>/Dockerfile.j2` — base image templates (alpine, debian, distroless, scratch)
 - `tools/` — Go source code (cfctl CLI + packages: analyze, generate, validate, render, review, registry, types)
-- `policies/` — hadolint.yaml, trivy.yaml, container-standards.md
+- `policies/` — hadolint.yaml, container-standards.md
 - `prompts/` — LLM system/review prompts for Dockerfile generation
 - `registry/index.yaml` — tracks published image versions
 
