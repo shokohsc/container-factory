@@ -30,11 +30,11 @@ go test ./tools/...
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `build.yml` | PR touching `images/**` | Build image, Hadolint, Grype scan (`v7.4.0`), verify non-root user, `cfctl validate` |
+| `build.yml` | PR touching `images/**` | Build image (multi-arch with QEMU), Hadolint, Grype scan (`v7.4.0`), verify non-root user, `cfctl validate` |
 | `generate.yml` | `workflow_dispatch` (manual) | Validate inputs, clone upstream, analyze, generate spec, validate, render, open PR |
-| `release.yml` | Push to `main` touching `images/**` | Build+push to GHCR, Cosign sign, update `registry/index.yaml`, provenance+SBOM |
-| `security.yml` | Weekly cron + manual | Build, Dockle (`v0.4.15`), SBOM (Syft `v0.24.0`), Grype scan (`v7.4.0`), Slack alert |
-| `cfctl.yml` | Push to `main` touching `tools/**` | Build+push cfctl CLI container to GHCR |
+| `release.yml` | Push to `main` touching `images/**` | Build+push to GHCR (`linux/amd64`, `linux/arm64`), Cosign sign, update `registry/index.yaml`, provenance+SBOM |
+| `security.yml` | Weekly cron + manual | Build (multi-arch with QEMU), Dockle (`v0.4.15`), SBOM (Syft `v0.24.0`), Grype scan (`v7.4.0`), Slack alert |
+| `cfctl.yml` | Push to `main` touching `tools/**` | Run unit tests, build+push cfctl CLI container (`linux/amd64`, `linux/arm64`) to GHCR |
 
 All workflows dynamically discover images via `find images/*/ -maxdepth 0 -type d` and build a matrix.
 
