@@ -1,0 +1,52 @@
+ARG BUILDER_IMAGE={{ builder_image }}
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG TARGETARCH
+ARG TARGETOS
+{%- if build_deps %}
+{%- if 'alpine' in builder_image %}
+RUN apk add --no-cache \
+    {{ build_deps | join(' \\\n    ') }}
+{%- else %}
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    {{ build_deps | join(' \\\n    ') }} \
+    && rm -rf /var/lib/apt/lists/*
+{%- endif %}
+{%- endif %}
+
+WORKDIR /app
+COPY . .
+{%- if build_command %}
+RUN set -e; {{ build_command }}
+{%- endif %}
+
+FROM scratch
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --chown={{ uid }}:{{ gid }} --from=builder {{ binary_path }} /{{ binary_name }}
+{%- if env %}
+{%- for key, value in env.items() %}
+ENV {{ key }}={{ value }}
+{%- endfor %}
+{%- endif %}
+
+USER {{ uid }}:{{ gid }}
+{%- if healthcheck %}
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD {{ healthcheck }}
+{%- endif %}
+{%- if ports %}
+EXPOSE {{ ports | join(' ') }}
+{%- endif %}
+
+ENTRYPOINT ["/{{ binary_name }}"]
+{%- if default_args %}
+CMD [{{ default_args | join(', ') }}]
+{%- endif %}
+
+LABEL org.opencontainers.image.title="{{ name }}" \
+      org.opencontainers.image.description="{{ description }}" \
+      org.opencontainers.image.version="{{ version }}" \
+      org.opencontainers.image.source="{{ source }}" \
+      org.opencontainers.image.licenses="{{ license }}" \
+      org.opencontainers.image.base.name="scratch" \
+      org.opencontainers.image.ref.name="{{ builder_image }}"

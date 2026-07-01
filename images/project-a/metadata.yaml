@@ -1,0 +1,33 @@
+name: atuin
+version: 18.4
+description: Magical shell history
+source: https://github.com/atuinsh/atuin
+license: MIT
+language: rust
+runtime_type: binary
+base_template: distroless
+builder_image: rust:1.77-alpine
+runtime_image: gcr.io/distroless/cc-debian12
+alpine_version: "3.20"
+debian_version: bookworm
+build_command: cargo build --release --bin atuin && cp target/release/atuin /app/atuin
+binary_name: atuin
+binary_path: /app/atuin
+build_deps:
+  - build-base
+  - pkgconfig
+  - openssl-dev
+runtime_packages: []
+uid: 65532
+gid: 65532
+app_user: app
+ports:
+  - 8888
+volumes:
+  - /data
+healthcheck: ""
+config_dir: ""
+default_args: []
+env:
+  PORT: "8888"
+  ATUIN_HOST: "0.0.0.0"

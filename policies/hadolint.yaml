@@ -1,0 +1,28 @@
+failure-threshold: warning
+
+override:
+  warning:
+    - DL3008  # Pin versions in apt-get
+    - DL3009  # Delete apt-get lists
+    - DL3018  # Pin apk versions
+    - DL3015  # Avoid additional packages
+    - DL4006  # Use SHELL instead of /bin/sh
+
+  info:
+    - DL3003  # Use WORKDIR
+    - DL3045  # COPY instead of ADD
+    - DL4001  # Use -f for rm
+    - DL4005  # Use SHELL
+
+  ignore:
+    - DL3007  # Allow :latest base (pinned via args)
+    - DL3013  # Allow unpinned pip (managed by uv/pip-tools)
+    - DL3042  # Allow cache mounts (BuildKit)
+
+label-schema:
+  org.opencontainers.image.title: required
+  org.opencontainers.image.description: required
+  org.opencontainers.image.version: required
+  org.opencontainers.image.source: required
+  org.opencontainers.image.licenses: required
+  org.opencontainers.image.base.name: required

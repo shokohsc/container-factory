@@ -1,0 +1,86 @@
+name: Security Scan
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: ${{ fromJSON(needs.detect.outputs.images) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Read metadata
+        id: meta
+        run: |
+          echo "name=$(yq '.name' images/${{ matrix.image }}/metadata.yaml)" >> $GITHUB_OUTPUT
+
+      - name: Build image
+        uses: docker/build-push-action@v5
+        with:
+          context: images/${{ matrix.image }}
+          file: images/${{ matrix.image }}/Dockerfile
+          load: true
+          tags: ghcr.io/${{ github.repository }}/${{ steps.meta.outputs.name }}:scan
+
+      - name: Run Dockle
+        uses: goodwithtech/dockle-action@v1.3.0
+        with:
+          image: ghcr.io/${{ github.repository }}/${{ steps.meta.outputs.name }}:scan
+
+      - name: Generate SBOM
+        uses: anchore/sbom-action@v0.17.2
+        with:
+          image: ghcr.io/${{ github.repository }}/${{ steps.meta.outputs.name }}:scan
+          format: spdx-json
+          output-file: sbom-${{ matrix.image }}.spdx.json
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ matrix.image }}
+          path: sbom-${{ matrix.image }}.spdx.json
+
+      - name: Grype vulnerability scan
+        uses: anchore/scan-action@v3.2.0
+        with:
+          image: ghcr.io/${{ github.repository }}/${{ steps.meta.outputs.name }}:scan
+          fail-build: true
+          severity-cutoff: high
+
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.set-matrix.outputs.images }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: set-matrix
+        run: |
+          IMAGES=$(find images/*/ -maxdepth 0 -type d -printf '%f\n' | jq -R -s 'split("\n")[:-1]')
+          echo "images=$IMAGES" >> $GITHUB_OUTPUT
+
+  notify:
+    needs: [scan, detect]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Alert on failure
+        uses: slackapi/slack-github-action@v1.25.0
+        with:
+          payload: |
+            {
+              "text": "Weekly security scan found issues in ${{ github.repository }}"
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        continue-on-error: true

@@ -1,0 +1,94 @@
+name: Release and Publish
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'images/**'
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: ${{ fromJSON(needs.detect.outputs.images) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Read metadata
+        id: meta
+        run: |
+          echo "name=$(yq '.name' images/${{ matrix.image }}/metadata.yaml)" >> $GITHUB_OUTPUT
+          echo "version=$(yq '.version // "latest"' images/${{ matrix.image }}/metadata.yaml)" >> $GITHUB_OUTPUT
+
+      - name: Extract metadata (labels, tags)
+        id: docker-meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}/${{ steps.meta.outputs.name }}
+          tags: |
+            type=raw,value=${{ steps.meta.outputs.version }}
+            type=raw,value=latest
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v5
+        with:
+          context: images/${{ matrix.image }}
+          file: images/${{ matrix.image }}/Dockerfile
+          push: true
+          tags: ${{ steps.docker-meta.outputs.tags }}
+          labels: ${{ steps.docker-meta.outputs.labels }}
+          provenance: true
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Sign image with Cosign
+        uses: sigstore/cosign-installer@v3.4.0
+      - name: Sign
+        env:
+          COSIGN_EXPERIMENTAL: "true"
+        run: |
+          cosign sign \
+            --yes \
+            ghcr.io/${{ github.repository }}/${{ steps.meta.outputs.name }}@${{ steps.build.outputs.digest }}
+
+      - name: Update registry index
+        run: |
+          python tools/review.py update-index \
+            --name ${{ steps.meta.outputs.name }} \
+            --version ${{ steps.meta.outputs.version }}
+
+      - name: Commit registry index
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "chore(registry): update index for ${{ steps.meta.outputs.name }}"
+          file_pattern: registry/index.yaml
+
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.set-matrix.outputs.images }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: set-matrix
+        run: |
+          IMAGES=$(find images/*/ -maxdepth 0 -type d -printf '%f\n' | jq -R -s 'split("\n")[:-1]')
+          echo "images=$IMAGES" >> $GITHUB_OUTPUT

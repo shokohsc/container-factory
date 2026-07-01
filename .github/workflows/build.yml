@@ -1,0 +1,80 @@
+name: Build and Validate
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    paths:
+      - 'images/**'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: ${{ fromJSON(needs.detect.outputs.images) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Read metadata
+        id: meta
+        run: |
+          echo "name=$(yq '.name' images/${{ matrix.image }}/metadata.yaml)" >> $GITHUB_OUTPUT
+          echo "version=$(yq '.version // "latest"' images/${{ matrix.image }}/metadata.yaml)" >> $GITHUB_OUTPUT
+
+      - name: Build image
+        uses: docker/build-push-action@v5
+        with:
+          context: images/${{ matrix.image }}
+          file: images/${{ matrix.image }}/Dockerfile
+          load: true
+          tags: ghcr.io/${{ github.repository }}/${{ steps.meta.outputs.name }}:${{ steps.meta.outputs.version }}
+
+      - name: Run Hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: images/${{ matrix.image }}/Dockerfile
+          config: policies/hadolint.yaml
+
+      - name: Run Trivy scan
+        uses: aquasecurity/trivy-action@v0.24.0
+        with:
+          image-ref: ghcr.io/${{ github.repository }}/${{ steps.meta.outputs.name }}:${{ steps.meta.outputs.version }}
+          format: sarif
+          output: trivy-results.sarif
+          severity: CRITICAL,HIGH
+          config: policies/trivy.yaml
+
+      - name: Upload Trivy results
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-results.sarif
+
+      - name: Verify non-root user
+        run: |
+          NONROOT=$(docker inspect ghcr.io/${{ github.repository }}/${{ steps.meta.outputs.name }}:${{ steps.meta.outputs.version }} --format '{{.Config.User}}')
+          if [ -z "$NONROOT" ] || [ "$NONROOT" = "0" ] || [ "$NONROOT" = "root" ]; then
+            echo "ERROR: Image must run as non-root user"
+            exit 1
+          fi
+          echo "Running as user: $NONROOT"
+
+      - name: Validate policies
+        run: |
+          python tools/validate.py \
+            images/${{ matrix.image }}/metadata.yaml
+
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.set-matrix.outputs.images }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: set-matrix
+        run: |
+          IMAGES=$(find images/*/ -maxdepth 0 -type d -printf '%f\n' | jq -R -s 'split("\n")[:-1]')
+          echo "images=$IMAGES" >> $GITHUB_OUTPUT
