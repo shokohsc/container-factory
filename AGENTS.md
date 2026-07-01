@@ -6,29 +6,32 @@ LLM-assisted Docker image generation and publishing pipeline with policy enforce
 
 ```sh
 # Full generation pipeline (run in order):
-python tools/generate.py analyze --source /tmp/upstream --name <name>
-python tools/generate.py generate --name <name> --source <url> --language <lang>
-python tools/validate.py images/<name>/metadata.yaml
-python tools/generate.py render --name <name>
-python tools/review.py review --name <name> [--fail]
+cfctl analyze --source /tmp/upstream --name <name>
+cfctl generate --name <name> --source <url> --language <lang>
+cfctl validate images/<name>/metadata.yaml
+cfctl render --name <name>
+cfctl review --name <name> [--fail]
 
 # Registry:
-python tools/review.py update-index --name <name> --version <ver>
+cfctl update-index --name <name> --version <ver>
+
+# Run tests:
+go test ./tools/...
 ```
 
 ## Gotchas
 
-- **Template rendering uses Jinja2** (`from jinja2 import Template`), not naive `str.replace`. Templates contain `{% %}` control flow and `{{ }}` expressions that require Jinja2. The `generate.py` `cmd_render` function passes all spec keys as template context.
-- **Language auto-detection** (`detect_language`) uses file/extension heuristics; it's a rough filter, not authoritative.
+- **Template rendering uses Go text/template** (`text/template` package), not Jinja2. The `render.Render()` function passes all spec keys as template context. Templates use Go `{{ }}` syntax instead of `{% %}`.
+- **Language auto-detection** (`analyze.DetectLanguage`) uses file/extension heuristics; it's a rough filter, not authoritative.
 - **Input validation**: all `workflow_dispatch` inputs (`name`, `source`, `language`) are sanitized in `generate.yml` — name must match `^[a-zA-Z0-9_-]+$`, source must be a GitHub HTTPS URL, language must be in a known set.
-- **`name` field** validated by `generate.py:validate_name()` and `validate.py` — must match `^[a-zA-Z0-9_-]+$.
+- **`name` field** validated by `validate.validateName()` and `validate.Validate()` — must match `^[a-zA-Z0-9_-]+$.
 - **Builder image package manager**: distroless/scratch templates detect Alpine builder images and use `apk` instead of `apt-get`.
 
 ## CI Pipelines
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `build.yml` | PR touching `images/**` | Build image, Hadolint, Trivy (`v0.24.0`), verify non-root user, `validate.py` |
+| `build.yml` | PR touching `images/**` | Build image, Hadolint, Trivy (`v0.24.0`), verify non-root user, `cfctl validate` |
 | `generate.yml` | `workflow_dispatch` (manual) | Validate inputs, clone upstream, analyze, generate spec, validate, render, open PR |
 | `release.yml` | Push to `main` touching `images/**` | Build+push to GHCR, Cosign sign, update `registry/index.yaml`, provenance+SBOM |
 | `security.yml` | Weekly cron + manual | Build, Dockle (`v1.3.0`), SBOM (Syft `v0.17.2`), Grype scan (`v3.2.0`), Slack alert |
@@ -39,12 +42,12 @@ All workflows dynamically discover images via `find images/*/ -maxdepth 0 -type 
 
 - `images/<name>/` — image definition (metadata.yaml, Dockerfile, README.md, patches/)
 - `templates/<base>/Dockerfile.j2` — base image templates (alpine, debian, distroless, scratch)
-- `tools/` — Python pipeline scripts (generate.py, validate.py, review.py)
+- `tools/` — Go source code (cfctl CLI + packages: analyze, generate, validate, render, review, registry, types)
 - `policies/` — hadolint.yaml, trivy.yaml, container-standards.md
 - `prompts/` — LLM system/review prompts for Dockerfile generation
 - `registry/index.yaml` — tracks published image versions
 
-## Enforced standards (`validate.py` + policies)
+## Enforced standards (`validate.Validate()` + policies)
 
 - UID/GID must be non-root (uid >= 1000, gid != 0)
 - `base_template` must be one of: alpine, debian, distroless, scratch
@@ -59,6 +62,6 @@ All workflows dynamically discover images via `find images/*/ -maxdepth 0 -type 
 - Third-party actions pinned to specific versions (not `@master` or major-version-only tags)
 - All `COPY` instructions use `--chown=<uid>:<gid>`
 - `.dockerignore` prevents build context leaks
-- `review.py` uses regex matching for label/healthcheck checks, not substring search
-- `review.py` checks `runtime_packages` against a known set of package manager names
+- `review.CheckLabels()` and `review.CheckHealthcheck()` use regex matching for label/healthcheck checks, not substring search
+- `review.CheckSecurity()` checks `runtime_packages` against a known set of package manager names
 - `release.yml` has `id: build` so Cosign receives the correct digest
