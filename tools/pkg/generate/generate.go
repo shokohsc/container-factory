@@ -1,10 +1,14 @@
 package generate
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/container-factory/tools/pkg/analyze"
+	"github.com/container-factory/tools/pkg/llm"
 	"github.com/container-factory/tools/pkg/types"
 	"gopkg.in/yaml.v3"
 )
@@ -70,6 +74,96 @@ func Generate(name, source, language string) (*types.Spec, error) {
 	}
 
 	return spec, nil
+}
+
+func GenerateWithLLM(name, source, sourceDir string, client *llm.Client, promptsDir string) (*types.Spec, error) {
+	promptPath := filepath.Join(promptsDir, "dockerfile-system-prompt.md")
+	systemPrompt, err := os.ReadFile(promptPath)
+	if err != nil {
+		return nil, fmt.Errorf("reading system prompt: %w", err)
+	}
+
+	analysis, err := analyzeSource(sourceDir)
+	if err != nil {
+		return nil, fmt.Errorf("analyzing source: %w", err)
+	}
+
+	userPrompt := fmt.Sprintf("Project: %s\nSource: %s\n\nSource Analysis:\n%s", name, source, analysis)
+
+	response, err := client.Chat(string(systemPrompt), userPrompt)
+	if err != nil {
+		return nil, fmt.Errorf("LLM call: %w", err)
+	}
+
+	jsonStr := extractJSON(response)
+	if jsonStr == "" {
+		return nil, fmt.Errorf("no JSON found in LLM response:\n%s", response)
+	}
+
+	var spec types.Spec
+	if err := json.Unmarshal([]byte(jsonStr), &spec); err != nil {
+		return nil, fmt.Errorf("parsing LLM response as JSON: %w\nRaw response:\n%s", err, response)
+	}
+
+	spec.Name = name
+	spec.Source = source
+
+	return &spec, nil
+}
+
+func analyzeSource(dir string) (string, error) {
+	var b strings.Builder
+
+	lang, score := analyze.DetectLanguage(dir)
+	fmt.Fprintf(&b, "Detected language: %s (confidence: %d)\n\n", lang, score)
+	fmt.Fprintf(&b, "File tree:\n")
+
+	filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(dir, path)
+		if rel == "." {
+			return nil
+		}
+		if strings.HasPrefix(info.Name(), ".") {
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if info.IsDir() {
+			fmt.Fprintf(&b, "  %s/\n", rel)
+		} else {
+			fmt.Fprintf(&b, "  %s\n", rel)
+		}
+		return nil
+	})
+
+	keyFiles := []string{"Dockerfile", "Makefile", "go.mod", "go.sum", "Cargo.toml", "package.json", "pyproject.toml", "requirements.txt", "CMakeLists.txt", "build.gradle", "pom.xml", "Gemfile", ".gitignore", "Dockerfile.distroless"}
+	for _, f := range keyFiles {
+		path := filepath.Join(dir, f)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		fmt.Fprintf(&b, "\n--- %s ---\n%s\n", f, string(data))
+	}
+
+	return b.String(), nil
+}
+
+func extractJSON(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if strings.HasPrefix(raw, "```") {
+		raw = strings.TrimPrefix(raw, "```json")
+		raw = strings.TrimPrefix(raw, "```")
+		if idx := strings.LastIndex(raw, "```"); idx >= 0 {
+			raw = raw[:idx]
+		}
+		raw = strings.TrimSpace(raw)
+	}
+	return raw
 }
 
 func WriteSpec(spec *types.Spec, path string) error {

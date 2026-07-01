@@ -8,6 +8,7 @@ import (
 
 	"github.com/container-factory/tools/pkg/analyze"
 	"github.com/container-factory/tools/pkg/generate"
+	"github.com/container-factory/tools/pkg/llm"
 	"github.com/container-factory/tools/pkg/registry"
 	"github.com/container-factory/tools/pkg/render"
 	"github.com/container-factory/tools/pkg/review"
@@ -16,6 +17,8 @@ import (
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
+
+var promptsDir = "prompts"
 
 var validNameRE = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
@@ -63,6 +66,9 @@ func main() {
 	var generateSource string
 	var generateLanguage string
 	var generateSourceDir string
+	var generateLLM bool
+	var generateLLMModel string
+	var generateLLMProvider string
 	var generateCmd = &cobra.Command{
 		Use:   "generate",
 		Short: "Produce structured metadata spec",
@@ -70,6 +76,30 @@ func main() {
 			if err := validateName(generateName); err != nil {
 				return err
 			}
+
+			if generateLLM {
+				llmCfg := llm.ResolveConfig(generateLLM, generateLLMProvider, generateLLMModel)
+				if llmCfg.APIKey == "" {
+					return fmt.Errorf("LLM API key not set. Provide via --llm-provider or CFCTL_LLM_API_KEY (default) / CFCTL_LLM_HOMELAB_API_KEY env vars")
+				}
+				if generateSourceDir == "" {
+					return fmt.Errorf("--source-dir is required when using --llm")
+				}
+				client := llm.New(llmCfg.BaseURL, llmCfg.APIKey, llmCfg.Model)
+				fmt.Printf("Using LLM: %s via %s\n", llmCfg.Model, llmCfg.BaseURL)
+
+				spec, err := generate.GenerateWithLLM(generateName, generateSource, generateSourceDir, client, promptsDir)
+				if err != nil {
+					return fmt.Errorf("LLM spec generation: %w", err)
+				}
+				specPath := filepath.Join(imagesDir, generateName, "metadata.yaml")
+				if err := generate.WriteSpec(spec, specPath); err != nil {
+					return fmt.Errorf("writing spec: %w", err)
+				}
+				fmt.Printf("Generated spec for %s at %s\n", generateName, specPath)
+				return nil
+			}
+
 			if generateLanguage == "" || generateLanguage == "auto" {
 				if generateSourceDir != "" {
 					lang, score := analyze.DetectLanguage(generateSourceDir)
@@ -98,7 +128,10 @@ func main() {
 	generateCmd.Flags().StringVar(&generateName, "name", "", "Image name")
 	generateCmd.Flags().StringVar(&generateSource, "source", "", "Upstream source URL")
 	generateCmd.Flags().StringVar(&generateLanguage, "language", "", "Programming language (go, rust, node, python)")
-	generateCmd.Flags().StringVar(&generateSourceDir, "source-dir", "", "Local source directory for auto-detection")
+	generateCmd.Flags().StringVar(&generateSourceDir, "source-dir", "", "Local source directory for auto-detection or LLM analysis")
+	generateCmd.Flags().BoolVar(&generateLLM, "llm", false, "Use LLM to generate spec from source analysis")
+	generateCmd.Flags().StringVar(&generateLLMModel, "llm-model", "", "LLM model (overrides env)")
+	generateCmd.Flags().StringVar(&generateLLMProvider, "llm-provider", "", "LLM provider: default or homelab (overrides CFCTL_LLM_PROVIDER)")
 	generateCmd.MarkFlagRequired("name")
 	generateCmd.MarkFlagRequired("source")
 
@@ -159,6 +192,9 @@ func main() {
 	// review subcommand
 	var reviewName string
 	var reviewFail bool
+	var reviewLLM bool
+	var reviewLLMModel string
+	var reviewLLMProvider string
 	var reviewCmd = &cobra.Command{
 		Use:   "review",
 		Short: "Check Dockerfile for labels, HEALTHCHECK, security",
@@ -186,7 +222,7 @@ func main() {
 			allIssues = append(allIssues, review.CheckHealthcheck(string(dockerfileContent))...)
 
 			if len(allIssues) > 0 {
-				fmt.Println("Review issues found:")
+				fmt.Println("Policy review issues found:")
 				for _, issue := range allIssues {
 					fmt.Printf("  - %s\n", issue)
 				}
@@ -194,13 +230,31 @@ func main() {
 					return fmt.Errorf("review failed with %d issue(s)", len(allIssues))
 				}
 			} else {
-				fmt.Printf("Review passed for %s\n", reviewName)
+				fmt.Printf("Policy review passed for %s\n", reviewName)
+			}
+
+			if reviewLLM {
+				llmCfg := llm.ResolveConfig(reviewLLM, reviewLLMProvider, reviewLLMModel)
+				if llmCfg.APIKey == "" {
+					return fmt.Errorf("LLM API key not set for review")
+				}
+				client := llm.New(llmCfg.BaseURL, llmCfg.APIKey, llmCfg.Model)
+				fmt.Printf("\nLLM review using %s via %s:\n", llmCfg.Model, llmCfg.BaseURL)
+
+				llmReview, err := review.ReviewWithLLM(spec, string(dockerfileContent), client, promptsDir)
+				if err != nil {
+					return fmt.Errorf("LLM review: %w", err)
+				}
+				fmt.Println(llmReview)
 			}
 			return nil
 		},
 	}
 	reviewCmd.Flags().StringVar(&reviewName, "name", "", "Image name")
 	reviewCmd.Flags().BoolVar(&reviewFail, "fail", false, "Exit non-zero on issues")
+	reviewCmd.Flags().BoolVar(&reviewLLM, "llm", false, "Use LLM for additional review")
+	reviewCmd.Flags().StringVar(&reviewLLMModel, "llm-model", "", "LLM model (overrides env)")
+	reviewCmd.Flags().StringVar(&reviewLLMProvider, "llm-provider", "", "LLM provider: default or homelab (overrides CFCTL_LLM_PROVIDER)")
 	reviewCmd.MarkFlagRequired("name")
 
 	// update-index subcommand

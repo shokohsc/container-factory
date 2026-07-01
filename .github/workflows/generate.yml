@@ -20,6 +20,15 @@ on:
       runtime:
         description: Runtime type (binary, interpreted, etc.)
         required: false
+      inference_target:
+        description: LLM inference routing
+        required: false
+        default: default
+        type: choice
+        options:
+          - default
+          - homelab
+          - none
 
 jobs:
   generate:
@@ -67,7 +76,43 @@ jobs:
             --source /tmp/upstream \
             --name "$IMAGE_NAME"
 
-      - name: Generate image spec
+      - name: Configure LLM inference routing
+        id: llm
+        env:
+          INFERENCE_TARGET: ${{ inputs.inference_target }}
+        run: |
+          if [ "$INFERENCE_TARGET" = "homelab" ]; then
+            echo "CFCTL_LLM_ENABLED=true" >> $GITHUB_ENV
+            echo "CFCTL_LLM_PROVIDER=homelab" >> $GITHUB_ENV
+            echo "CFCTL_LLM_HOMELAB_BASE_URL=${{ secrets.HOMELAB_LLM_BASE_URL }}" >> $GITHUB_ENV
+            echo "CFCTL_LLM_HOMELAB_API_KEY=${{ secrets.HOMELAB_LLM_API_KEY }}" >> $GITHUB_ENV
+            echo "CFCTL_LLM_HOMELAB_MODEL=${{ secrets.HOMELAB_LLM_MODEL }}" >> $GITHUB_ENV
+            echo "routed=homelab" >> $GITHUB_OUTPUT
+          elif [ "$INFERENCE_TARGET" = "default" ]; then
+            echo "CFCTL_LLM_ENABLED=true" >> $GITHUB_ENV
+            echo "CFCTL_LLM_BASE_URL=${{ secrets.OPENAI_BASE_URL || 'https://api.openai.com/v1' }}" >> $GITHUB_ENV
+            echo "CFCTL_LLM_API_KEY=${{ secrets.OPENAI_API_KEY }}" >> $GITHUB_ENV
+            echo "CFCTL_LLM_MODEL=${{ secrets.OPENAI_MODEL || 'gpt-4o' }}" >> $GITHUB_ENV
+            echo "routed=default" >> $GITHUB_OUTPUT
+          else
+            echo "routed=none" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Generate image spec (LLM)
+        if: steps.llm.outputs.routed != 'none'
+        env:
+          IMAGE_NAME: ${{ inputs.name }}
+          SOURCE_URL: ${{ inputs.source }}
+          LANGUAGE: ${{ inputs.language }}
+        run: |
+          ARGS=("--name" "$IMAGE_NAME" "--source" "$SOURCE_URL" "--source-dir" /tmp/upstream "--llm")
+          if [ "$LANGUAGE" != "auto" ]; then
+            ARGS+=("--language" "$LANGUAGE")
+          fi
+          go run ./tools/cmd/cfctl/ generate "${ARGS[@]}"
+
+      - name: Generate image spec (hardcoded)
+        if: steps.llm.outputs.routed == 'none'
         env:
           IMAGE_NAME: ${{ inputs.name }}
           SOURCE_URL: ${{ inputs.source }}

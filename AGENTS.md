@@ -7,10 +7,10 @@ LLM-assisted Docker image generation and publishing pipeline with policy enforce
 ```sh
 # Full generation pipeline (run in order):
 cfctl analyze --source /tmp/upstream --name <name>
-cfctl generate --name <name> --source <url> [--language <lang>|--source-dir <path>]
+cfctl generate --name <name> --source <url> [--language <lang>|--source-dir <path>] [--llm --llm-model <model> --llm-provider <default|homelab>]
 cfctl validate images/<name>/metadata.yaml
 cfctl render --name <name>
-cfctl review --name <name> [--fail]
+cfctl review --name <name> [--fail] [--llm --llm-model <model> --llm-provider <default|homelab>]
 
 # Registry:
 cfctl update-index --name <name> --version <ver>
@@ -31,7 +31,7 @@ go test ./tools/...
 | Workflow | Trigger | What it does |
 |---|---|---|
 | `build.yml` | PR touching `images/**` | Build image (multi-arch with QEMU), Hadolint, Grype scan (`v7.4.0`), verify non-root user, `cfctl validate` |
-| `generate.yml` | `workflow_dispatch` (manual) | Validate inputs, clone upstream, analyze, generate spec, validate, render, open PR |
+| `generate.yml` | `workflow_dispatch` (manual) | Validate inputs, clone upstream, analyze, generate spec (LLM or hardcoded), validate, render, open PR. `inference_target` input routes LLM calls (`default` → OpenAI-compatible, `homelab` → litellm/Ollama, `none` → hardcoded) |
 | `release.yml` | Push to `main` touching `images/**` | Build+push to GHCR (`linux/amd64`, `linux/arm64`), Cosign sign, update `registry/index.yaml`, provenance+SBOM |
 | `security.yml` | Weekly cron + manual | Build (multi-arch with QEMU), Dockle (`v0.4.15`), SBOM (Syft `v0.24.0`), Grype scan (`v7.4.0`), Slack alert |
 | `cfctl.yml` | Push to `main` touching `tools/**` | Run unit tests, build+push cfctl CLI container (`linux/amd64`, `linux/arm64`) to GHCR |
@@ -42,7 +42,7 @@ All workflows dynamically discover images via `find images/*/ -maxdepth 0 -type 
 
 - `images/<name>/` — image definition (metadata.yaml, Dockerfile, README.md, patches/)
 - `templates/<base>/Dockerfile.j2` — base image templates (alpine, debian, distroless, scratch)
-- `tools/` — Go source code (cfctl CLI + packages: analyze, generate, validate, render, review, registry, types)
+- `tools/` — Go source code (cfctl CLI + packages: analyze, generate, llm, validate, render, review, registry, types)
 - `policies/` — hadolint.yaml, container-standards.md
 - `prompts/` — LLM system/review prompts for Dockerfile generation
 - `registry/index.yaml` — tracks published image versions

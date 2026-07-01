@@ -2,10 +2,14 @@ package review
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/container-factory/tools/pkg/llm"
 	"github.com/container-factory/tools/pkg/types"
+	"gopkg.in/yaml.v3"
 )
 
 var packageManagers = map[string]bool{
@@ -64,4 +68,29 @@ func CheckHealthcheck(content string) []string {
 		return []string{"Missing HEALTHCHECK instruction"}
 	}
 	return nil
+}
+
+func ReviewWithLLM(spec *types.Spec, dockerfileContent string, client *llm.Client, promptsDir string) (string, error) {
+	promptPath := filepath.Join(promptsDir, "dockerfile-review-prompt.md")
+	systemPrompt, err := os.ReadFile(promptPath)
+	if err != nil {
+		return "", fmt.Errorf("reading review prompt: %w", err)
+	}
+
+	var specYAML strings.Builder
+	enc := yaml.NewEncoder(&specYAML)
+	enc.SetIndent(2)
+	if err := enc.Encode(spec); err != nil {
+		return "", fmt.Errorf("encoding spec: %w", err)
+	}
+	enc.Close()
+
+	userPrompt := fmt.Sprintf("Dockerfile:\n%s\n\nSpec:\n%s", dockerfileContent, specYAML.String())
+
+	response, err := client.Chat(string(systemPrompt), userPrompt)
+	if err != nil {
+		return "", fmt.Errorf("LLM review call: %w", err)
+	}
+
+	return response, nil
 }
